@@ -1,61 +1,319 @@
 <template>
-  <div>
-    <h2 class="text-center">
-      Welcome to your
-      <a href="https://www.plasmo.com" target="_blank">Plasmo</a> Extension!
-    </h2>
+  <div class="popup-container">
+    <h3>存储数据发送器</h3>
+    
+    <div class="debug-info">
+      <div class="info-item">
+        <strong>当前页面:</strong>
+        <span class="url-text">{{ currentUrl }}</span>
+      </div>
+      <div class="info-item">
+        <strong>内容脚本:</strong>
+        <span :class="contentScriptStatus.class">{{ contentScriptStatus.text }}</span>
+      </div>
+    </div>
 
-    <div class="container">
-      <button @click="decrement">-</button>
-      <p>
-        <b>{{ state.count }}</b>
-      </p>
-      <button @click="increment">+</button>
+    <div class="input-group">
+      <label for="domain">目标域名:</label>
+      <input
+        id="domain"
+        v-model="targetDomain"
+        type="text"
+        placeholder="http://localhost:8010"
+        class="domain-input"
+      />
+    </div>
+
+    <div class="button-group">
+      <button @click="testContentScript" class="test-button">
+        测试内容脚本
+      </button>
+      <button @click="sendStorageData" :disabled="!targetDomain || isLoading" class="send-button">
+        {{ isLoading ? '处理中...' : '发送并打开' }}
+      </button>
+    </div>
+
+    <div v-if="message" class="message" :class="{ error: isError, success: !isError }">
+      {{ message }}
+    </div>
+
+    <div v-if="debugData" class="debug-data">
+      <h4>调试数据:</h4>
+      <pre>{{ debugData }}</pre>
     </div>
   </div>
-  <p v-if="state.action" class="action text-center">
-    {{ state.action }}
-  </p>
-  <a href="https://docs.plasmo.com" target="_blank"> View Docs </a>
 </template>
 
-<style>
-.container {
-  min-width: 470px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 47px;
-}
-.text-center {
-  text-align: center;
-}
-.action {
-  color: #470;
-  font-weight: bold;
-}
-</style>
+<script setup>
+import { ref, onMounted, computed } from 'vue'
 
-<script setup lang="ts">
-import { reactive } from "vue"
-import type { App } from "vue"
+const targetDomain = ref('http://localhost:8010')
+const message = ref('')
+const isError = ref(false)
+const isLoading = ref(false)
+const currentUrl = ref('')
+const debugData = ref('')
+const contentScriptReady = ref(false)
 
-const state = reactive({ count: 0, action: null })
+const contentScriptStatus = computed(() => {
+  return contentScriptReady.value 
+    ? { text: '已就绪', class: 'status-ready' }
+    : { text: '未连接', class: 'status-error' }
+})
 
-function increment() {
-  state.count++
-  state.action = "increment"
-}
-
-function decrement() {
-  state.count--
-  state.action = "decrement"
-}
-
-defineOptions({
-  prepare(app: App) {
-    // Use any plugins here:
-    // app.use
+onMounted(async () => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    currentUrl.value = tab?.url || '无法获取当前URL'
+    await testContentScript()
+  } catch (error) {
+    console.error('Error getting current tab:', error)
+    currentUrl.value = '无法获取当前URL'
   }
 })
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+const testContentScript = async () => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    
+    if (!tab?.id) {
+      throw new Error('无法获取当前标签页')
+    }
+
+    const response = await chrome.tabs.sendMessage(tab.id, { action: 'ping' })
+    
+    if (response?.success) {
+      contentScriptReady.value = true
+      showMessage(`✅ 内容脚本连接正常: ${response.url}`)
+    } else {
+      throw new Error('内容脚本未正确响应')
+    }
+  } catch (error) {
+    console.error('Content script test failed:', error)
+    contentScriptReady.value = false
+    showMessage(`❌ 内容脚本未就绪: ${error.message}`, true)
+  }
+}
+
+const sendStorageData = async () => {
+  if (!targetDomain.value) {
+    showMessage('请输入目标域名', true)
+    return
+  }
+
+  isLoading.value = true
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    
+    if (!tab?.id || !tab?.url) {
+      throw new Error('无法获取当前页面信息')
+    }
+
+    const response = await chrome.tabs.sendMessage(tab.id, {
+      action: 'getStorageData',
+      targetDomain: targetDomain.value
+    })
+
+    if (response?.success) {
+      const currentUrlObj = new URL(tab.url)
+      const targetUrl = new URL(currentUrlObj.pathname, targetDomain.value)
+
+      // 加载页面
+      const newTab = await chrome.tabs.create({ url: targetDomain.value })
+
+      await sleep(2000)
+
+      // 等待页面加载完成
+      // await new Promise((resolve) => {
+      //   const listener = (tabId, changeInfo) => {
+      //     if (tabId === newTab.id && changeInfo.status === 'complete') {
+      //       chrome.tabs.onUpdated.removeListener(listener)
+      //       resolve()
+      //     }
+      //   }
+      //   chrome.tabs.onUpdated.addListener(listener)
+      // })
+
+      // 页面加载完成后再发送消息
+      await chrome.tabs.sendMessage(newTab.id, {
+        action: 'setStorageData',
+        data: response.data
+      })
+
+      // 打开targetUrl
+      await chrome.tabs.update(newTab.id, { url: targetUrl.toString() })
+      // debugData.value = JSON.stringify(response.data, null, 2)
+    } else {
+      throw new Error(response?.error || '获取存储数据失败')
+    }
+  } catch (error) {
+    console.error('Error in sendStorageData:', error)
+    
+    let errorMessage = error.message
+    if (error.message.includes('Receiving end does not exist') || error.message.includes('Could not establish connection')) {
+      errorMessage = '内容脚本未正确加载。请确保：\n1. 刷新当前页面\n2. 内容脚本有权限访问该页面\n3. 检查浏览器控制台错误信息'
+    }
+    
+    showMessage(`❌ 操作失败: ${errorMessage}`, true)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const showMessage = (msg, error = false) => {
+  message.value = msg
+  isError.value = error
+  setTimeout(() => {
+    message.value = ''
+  }, 5000)
+}
 </script>
+
+<style>
+.popup-container {
+  width: 400px;
+  padding: 16px;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.debug-info {
+  margin-bottom: 12px;
+  padding: 8px;
+  background-color: #f8f9fa;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.info-item {
+  margin-bottom: 4px;
+}
+
+.info-item:last-child {
+  margin-bottom: 0;
+}
+
+.status-ready {
+  color: #28a745;
+  font-weight: bold;
+}
+
+.status-error {
+  color: #dc3545;
+  font-weight: bold;
+}
+
+.url-text {
+  word-break: break-all;
+  color: #666;
+}
+
+.input-group {
+  margin-bottom: 12px;
+}
+
+.input-group label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 500;
+  color: #333;
+}
+
+.domain-input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.hint {
+  color: #666;
+  font-style: italic;
+}
+
+.button-group {
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.send-button, .test-button {
+  padding: 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 14px;
+  transition: background-color 0.2s;
+}
+
+.send-button {
+  background-color: #4a90e2;
+  color: white;
+}
+
+.send-button:hover:not(:disabled) {
+  background-color: #357ae8;
+}
+
+.send-button:disabled {
+  background-color: #ccc;
+  cursor: not-allowed;
+}
+
+.test-button {
+  background-color: #6c757d;
+  color: white;
+}
+
+.test-button:hover:not(:disabled) {
+  background-color: #5a6268;
+}
+
+.message {
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.message.success {
+  background-color: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6cb;
+}
+
+.message.error {
+  background-color: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.debug-data {
+  margin-top: 12px;
+  padding: 8px;
+  background-color: #f5f5f5;
+  border-radius: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.debug-data h4 {
+  margin: 0 0 8px 0;
+  font-size: 12px;
+  color: #666;
+}
+
+.debug-data pre {
+  margin: 0;
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>
