@@ -113,39 +113,90 @@ const sendStorageData = async () => {
       throw new Error('无法获取当前页面信息')
     }
 
-    const response = await chrome.tabs.sendMessage(tab.id, {
-      action: 'getStorageData',
-      targetDomain: targetDomain.value
-    })
+    console.log('准备发送 getStorageData 给 tab', tab.id, tab.url)
+    // 打印要发送的数据大小/keys 供调试
+    // 使用 try/catch + callback 回退，以便捕获 chrome.runtime.lastError
+    let response
+    try {
+      response = await chrome.tabs.sendMessage(tab.id, {
+        action: 'getStorageData',
+        targetDomain: targetDomain.value
+      })
+      console.log('sendMessage promise resolved, response:', response)
+    } catch (err) {
+      console.warn('sendMessage promise rejected, will try callback style, err:', err)
+      // callback fallback
+      response = await new Promise((resolve) => {
+        try {
+          chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: targetDomain.value }, (res) => {
+            if (chrome.runtime.lastError) {
+              console.error('sendMessage callback lastError:', chrome.runtime.lastError)
+              resolve({ success: false, error: chrome.runtime.lastError.message })
+            } else {
+              console.log('sendMessage callback response:', res)
+              resolve(res)
+            }
+          })
+        } catch (e) {
+          console.error('sendMessage callback threw:', e)
+          resolve({ success: false, error: String(e) })
+        }
+      })
+    }
 
     if (response?.success) {
       const currentUrlObj = new URL(tab.url)
       const targetUrl = new URL(currentUrlObj.pathname, targetDomain.value)
 
-      // 加载页面
-      const newTab = await chrome.tabs.create({ url: targetDomain.value })
+      // 创建新标签页为后台打开（active: false），这样 popup 不会在新页面打开时自动关闭
+      const newTab = await chrome.tabs.create({ url: targetDomain.value, active: false })
 
-      await sleep(2000)
-
-      // 等待页面加载完成
-      // await new Promise((resolve) => {
-      //   const listener = (tabId, changeInfo) => {
-      //     if (tabId === newTab.id && changeInfo.status === 'complete') {
-      //       chrome.tabs.onUpdated.removeListener(listener)
-      //       resolve()
-      //     }
-      //   }
-      //   chrome.tabs.onUpdated.addListener(listener)
-      // })
-
-      // 页面加载完成后再发送消息
-      await chrome.tabs.sendMessage(newTab.id, {
-        action: 'setStorageData',
-        data: response.data
+      // 等待新标签页加载完成（status === 'complete'）
+      await new Promise((resolve) => {
+        const listener = (tabId, changeInfo) => {
+          if (tabId === newTab.id && changeInfo.status === 'complete') {
+            chrome.tabs.onUpdated.removeListener(listener)
+            resolve()
+          }
+        }
+        chrome.tabs.onUpdated.addListener(listener)
       })
 
-      // 打开targetUrl
-      await chrome.tabs.update(newTab.id, { url: targetUrl.toString() })
+      console.log('新页面加载完成，开始发送 setStorageData 到 newTab:', newTab.id)
+      // 发送写入请求到新标签页（并捕获返回）
+      let setResp
+      try {
+        setResp = await chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data })
+        console.log('setStorageData promise resolved:', setResp)
+      } catch (err) {
+        console.warn('setStorageData promise rejected, 尝试 callback 风格, err:', err)
+        setResp = await new Promise((resolve) => {
+          try {
+            chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data }, (res) => {
+              if (chrome.runtime.lastError) {
+                console.error('setStorageData callback lastError:', chrome.runtime.lastError)
+                resolve({ success: false, error: chrome.runtime.lastError.message })
+              } else {
+                console.log('setStorageData callback response:', res)
+                resolve(res)
+              }
+            })
+          } catch (e) {
+            console.error('setStorageData callback threw:', e)
+            resolve({ success: false, error: String(e) })
+          }
+        })
+      }
+
+      // 在 popup 中显示写入后的快照，便于调试（避免 popup 因页面聚焦而关闭）
+      if (setResp?.snapshot) {
+        debugData.value = JSON.stringify(setResp.snapshot, null, 2)
+      } else if (setResp?.success === false) {
+        debugData.value = JSON.stringify({ error: setResp.error || '未知错误' }, null, 2)
+      }
+
+      // 激活并导航到最终 targetUrl，让用户看到目标页面
+      await chrome.tabs.update(newTab.id, { active: true, url: targetUrl.toString() })
       // debugData.value = JSON.stringify(response.data, null, 2)
     } else {
       throw new Error(response?.error || '获取存储数据失败')

@@ -33,22 +33,54 @@ if (!window.hasStorageSenderInjected) {
     }
 
     if (request.action === 'setStorageData') {
-    // 写入 localStorage
-    for (const [k, v] of Object.entries(request.data.localStorage || {})) {
-      localStorage.setItem(k, v)
+      try {
+        console.log("setStorageData 收到数据，准备写入：", request.data)
+
+        // 写入 localStorage
+        for (const [k, v] of Object.entries(request.data.localStorage || {})) {
+          try {
+            localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))
+          } catch (e) {
+            console.warn(`写入 localStorage key ${k} 失败:`, e)
+          }
+        }
+
+        // 写入 sessionStorage
+        for (const [k, v] of Object.entries(request.data.sessionStorage || {})) {
+          try {
+            sessionStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))
+          } catch (e) {
+            console.warn(`写入 sessionStorage key ${k} 失败:`, e)
+          }
+        }
+
+        // 写入 cookies（需 document.cookie，注意跨域限制）
+        if (request.data.cookies && typeof request.data.cookies === 'object') {
+          Object.entries(request.data.cookies).forEach(([name, value]) => {
+            try {
+              document.cookie = `${name}=${encodeURIComponent(String(value))}; path=/;`
+            } catch (e) {
+              console.warn(`写入 cookie ${name} 失败:`, e)
+            }
+          })
+        }
+
+        // 记录写入后快照，返回给 popup 以便校验
+        const after = {
+          localStorage: getAllLocalStorage(),
+          sessionStorage: getAllSessionStorage(),
+          cookies: getAllCookiesSync()
+        }
+
+        console.log('写入完成，当前存储快照：', after)
+        sendResponse({ success: true, snapshot: after })
+      } catch (err) {
+        console.error('处理 setStorageData 出错:', err)
+        sendResponse({ success: false, error: String(err) })
+      }
+
+      return true
     }
-    // 写入 sessionStorage
-    for (const [k, v] of Object.entries(request.data.sessionStorage || {})) {
-      sessionStorage.setItem(k, v)
-    }
-    // 写入 cookies（需 document.cookie，注意跨域限制）
-    if (request.data.cookies) {
-      request.data.cookies.forEach(cookie => {
-        document.cookie = cookie // 需格式化为 name=value; path=/; ...
-      })
-    }
-    sendResponse({ success: true })
-  }
     
     if (request.action === "ping") {
       sendResponse({ 
@@ -71,7 +103,7 @@ if (!window.hasStorageSenderInjected) {
 }
 
 const handleGetStorageData = async (targetDomain: string): Promise<any> => {
-  console.log("存储信息收集中:", targetDomain)
+  console.log("存储信息收集中:")
   
   const storageData = {
     localStorage: getAllLocalStorage(),
