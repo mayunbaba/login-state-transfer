@@ -19,8 +19,13 @@
     </div>
 
     <div class="input-group">
-      <label for="domain">pathRewrite:</label>
-      <input id="pathRewrite" v-model="pathRewrite" type="text" placeholder="/school-management=>/"
+      <label for="pathFrom">pathRewrite From:</label>
+      <input id="pathFrom" v-model="pathFrom" type="text" placeholder="/school-management"
+        class="domain-input" />
+    </div>
+    <div class="input-group">
+      <label for="pathTo">pathRewrite To:</label>
+      <input id="pathTo" v-model="pathTo" type="text" placeholder="/"
         class="domain-input" />
     </div>
 
@@ -48,13 +53,15 @@
 import { ref, onMounted, computed, watch } from 'vue'
 
 const targetDomain = ref('')
-const pathRewrite = ref('') // 新增：路由重写规则，例如 "/school-management=>/"
+const pathFrom = ref('')
+const pathTo = ref('')
 const message = ref('')
 const isError = ref(false)
 const isLoading = ref(false)
 const currentUrl = ref('')
 const debugData = ref('')
 const contentScriptReady = ref(false)
+
 
 const contentScriptStatus = computed(() => {
   return contentScriptReady.value
@@ -65,9 +72,10 @@ const contentScriptStatus = computed(() => {
 onMounted(async () => {
   // 先加载上次保存的配置（如果有）
   try {
-    const res = await chrome.storage.local.get(['targetDomain', 'pathRewrite'])
+    const res = await chrome.storage.local.get(['targetDomain', 'pathFrom', 'pathTo'])
     if (res?.targetDomain) targetDomain.value = res.targetDomain
-    if (res?.pathRewrite) pathRewrite.value = res.pathRewrite
+    if (res?.pathFrom) pathFrom.value = res.pathFrom
+    if (res?.pathTo) pathTo.value = res.pathTo
   } catch (e) {
     console.warn('加载本地配置失败:', e)
   }
@@ -83,9 +91,9 @@ onMounted(async () => {
 })
 
 // 自动保存配置：当用户修改 targetDomain 或 pathRewrite 时保存到 chrome.storage.local
-watch([targetDomain, pathRewrite], async () => {
+watch([targetDomain, pathFrom, pathTo], async () => {
   try {
-    await chrome.storage.local.set({ targetDomain: targetDomain.value, pathRewrite: pathRewrite.value })
+    await chrome.storage.local.set({ targetDomain: targetDomain.value, pathFrom: pathFrom.value, pathTo: pathTo.value })
   } catch (e) {
     console.warn('保存配置失败:', e)
   }
@@ -96,19 +104,17 @@ function sleep(ms) {
 }
 
 // 应用 pathRewrite（支持 "from=>to" 规则）
-function applyPathRewrite(path, pathRewrite) {
-  const rule = pathRewrite.trim()
-  if (!rule) return path
-  if (rule.includes('=>')) {
-    const [from, to] = rule.split('=>').map(s => s.trim())
-    if (from && path.startsWith(from)) {
-      return (to.endsWith('/') && path.slice(from.length).startsWith('/'))
-        ? to + path.slice(from.length + 1)
-        : to + path.slice(from.length)
+function applyPathRewrite(path, from, to) {
+  const ruleFrom = (from || '').trim()
+  const ruleTo = (to || '').trim()
+  if (!ruleFrom) return path
+  if (ruleFrom && path.startsWith(ruleFrom)) {
+    const suffix = path.slice(ruleFrom.length)
+    if (ruleTo.endsWith('/') && suffix.startsWith('/')) {
+      return ruleTo + suffix.slice(1)
     }
-    return path
+    return ruleTo + suffix
   }
-  // 未使用 => 的规则不改变原始逻辑（可以扩展）
   return path
 }
 
@@ -184,7 +190,7 @@ const sendStorageData = async () => {
       const currentUrlObj = new URL(tab.url)
       // 合并 pathname、search 和 hash
       const fullPath = currentUrlObj.pathname + currentUrlObj.search + currentUrlObj.hash
-      const rewrittenPath = applyPathRewrite(fullPath, pathRewrite.value)
+  const rewrittenPath = applyPathRewrite(fullPath, pathFrom.value, pathTo.value)
       const targetUrl = new URL(rewrittenPath, targetDomain.value)
 
       // 创建新标签页为后台打开（active: false），这样 popup 不会在新页面打开时自动关闭
