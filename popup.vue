@@ -1,7 +1,7 @@
 <template>
   <div class="popup-container">
     <h3>存储数据发送器</h3>
-
+    <!-- 当前页面信息 -->
     <div class="debug-info">
       <div class="info-item">
         <strong>当前页面:</strong>
@@ -14,71 +14,62 @@
     </div>
 
     <div class="input-group">
-      <label for="domain">目标域名:</label>
-      <input id="domain" v-model="targetDomain" type="text" placeholder="http://localhost:8010" class="domain-input" />
-    </div>
+      <h4>网站登录态转移规则：</h4>
+      <div class="rules-list">
+        <div v-for="(r, ri) in webSiteRules" :key="ri" class="rule-item">
+          <div class="rule-header">
+            <strong>规则 {{ ri + 1 }}</strong>
+            <div class="rule-actions">
+              <button @click="removeRule(ri)" class="test-button small">删除规则</button>
+            </div>
+          </div>
 
-    <div class="input-group">
-      <label for="pathFrom">pathRewrite From:</label>
-      <input id="pathFrom" v-model="pathFrom" type="text" placeholder="/school-management"
-        class="domain-input" />
-    </div>
-    <div class="input-group">
-      <label for="pathTo">pathRewrite To:</label>
-      <input id="pathTo" v-model="pathTo" type="text" placeholder="/"
-        class="domain-input" />
-    </div>
+          <div class="input-row">
+            <label>域名匹配 (domain):</label>
+            <input v-model="r.domain" type="text" placeholder="xinjiaoyu.com" class="domain-input" />
+          </div>
+          <div class="input-row">
+            <label>默认目标域名 (targetDomain):</label>
+            <input v-model="r.targetDomain" type="text" placeholder="http://localhost:8010" class="domain-input" />
+          </div>
 
-    <div class="input-group">
-      <label for="rules">网站规则 (JSON)：</label>
-      <textarea id="rules" v-model="rulesText" rows="6" class="domain-input" style="height:120px; font-family: monospace; white-space: pre-wrap"></textarea>
-      <small class="hint">示例：
-        [{
-          "domain": "xinjiaoyu.com",
-          "targetDomain": "http://localhost:8010",
-          "pathRewrite": [
-            { "from": "/school-management", "to": "/", "targetDomain": "http://localhost:8012" },
-            { "from": "/studentManage", "to": "/", "targetDomain": "http://localhost:8011" }
-          ]
-        }]
-      </small>
+          <div class="path-rewrite-group">
+            <label>Path Rewrite 列表:</label>
+            <div v-for="(pr, pi) in r.pathRewrite" :key="pi" class="path-rewrite-item">
+              <input v-model="pr.from" type="text" placeholder="/school-management" class="small-input" />
+              <input v-model="pr.to" type="text" placeholder="/" class="small-input" />
+              <input v-model="pr.targetDomain" type="text" placeholder="(可选覆盖目标域名)" class="small-input" />
+              <button @click="removePathRewrite(ri, pi)" class="test-button small">删除</button>
+            </div>
+            <div style="margin-top:6px">
+              <button @click="addPathRewrite(ri)" class="test-button small">添加 pathRewrite</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
       <div style="margin-top:8px; display:flex; gap:8px">
-        <button @click="saveRules" class="test-button">保存规则</button>
-        <button @click="sendByRules" class="send-button">按规则发送并打开</button>
+        <button @click="addRule" class="test-button">添加新规则</button>
+        <button @click="sendByRules" :disabled="isLoading" class="send-button">
+          {{ isLoading ? '处理中...' : '按规则发送并打开' }}
+        </button>
       </div>
     </div>
-
-    <div class="button-group">
-      <button @click="testContentScript" class="test-button">
-        测试内容脚本
-      </button>
-      <button @click="sendStorageData" :disabled="!targetDomain || isLoading" class="send-button">
-        {{ isLoading ? '处理中...' : '发送并打开' }}
-      </button>
-    </div>
-
+    <!-- 页面提示 -->
     <div v-if="message" class="message" :class="{ error: isError, success: !isError }">
       {{ message }}
-    </div>
-
-    <div v-if="debugData" class="debug-data">
-      <h4>调试数据:</h4>
-      <pre>{{ debugData }}</pre>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 
-const targetDomain = ref('')
-const pathFrom = ref('')
-const pathTo = ref('')
 const message = ref('')
 const isError = ref(false)
 const isLoading = ref(false)
 const currentUrl = ref('')
-const debugData = ref('')
 const contentScriptReady = ref(false)
 
 
@@ -89,27 +80,8 @@ const contentScriptStatus = computed(() => {
 })
 
 const webSiteRules = ref([])
-const rulesText = ref('')
 
 onMounted(async () => {
-  // 先加载上次保存的配置（如果有）
-  try {
-  const res = await chrome.storage.local.get(['targetDomain', 'pathFrom', 'pathTo', 'webSiteRules'])
-    if (res?.targetDomain) targetDomain.value = res.targetDomain
-    if (res?.pathFrom) pathFrom.value = res.pathFrom
-    if (res?.pathTo) pathTo.value = res.pathTo
-    if (res?.webSiteRules) {
-      webSiteRules.value = res.webSiteRules
-      try {
-        rulesText.value = JSON.stringify(res.webSiteRules, null, 2)
-      } catch (e) {
-        rulesText.value = String(res.webSiteRules)
-      }
-    }
-  } catch (e) {
-    console.warn('加载本地配置失败:', e)
-  }
-
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     currentUrl.value = tab?.url || '无法获取当前URL'
@@ -120,25 +92,25 @@ onMounted(async () => {
   }
 })
 
-// 自动保存配置：当用户修改 targetDomain 或 pathRewrite 时保存到 chrome.storage.local
-watch([targetDomain, pathFrom, pathTo], async () => {
-  try {
-    await chrome.storage.local.set({ targetDomain: targetDomain.value, pathFrom: pathFrom.value, pathTo: pathTo.value })
-  } catch (e) {
-    console.warn('保存配置失败:', e)
-  }
-})
+function addRule() {
+  webSiteRules.value.push({ domain: '', targetDomain: '', pathRewrite: [] })
+}
 
-async function saveRules() {
-  try {
-    const parsed = JSON.parse(rulesText.value || '[]')
-    webSiteRules.value = parsed
-    await chrome.storage.local.set({ webSiteRules: parsed })
-    showMessage('规则已保存')
-  } catch (e) {
-    console.error('保存规则失败:', e)
-    showMessage('规则格式错误，保存失败', true)
-  }
+function removeRule(index) {
+  if (index >= 0 && index < webSiteRules.value.length) webSiteRules.value.splice(index, 1)
+}
+
+function addPathRewrite(ruleIndex) {
+  const r = webSiteRules.value[ruleIndex]
+  if (!r) return
+  if (!Array.isArray(r.pathRewrite)) r.pathRewrite = []
+  r.pathRewrite.push({ from: '', to: '/', targetDomain: '' })
+}
+
+function removePathRewrite(ruleIndex, pathIndex) {
+  const r = webSiteRules.value[ruleIndex]
+  if (!r || !Array.isArray(r.pathRewrite)) return
+  if (pathIndex >= 0 && pathIndex < r.pathRewrite.length) r.pathRewrite.splice(pathIndex, 1)
 }
 
 // 依据规则发送并打开（更完整流程）
@@ -149,7 +121,6 @@ async function sendByRules() {
     const u = new URL(tab.url)
     const fullPath = u.pathname + u.search + u.hash
 
-    // find matching site rule
     const rule = (webSiteRules.value || []).find(r => u.hostname.includes(r.domain))
     if (!rule) {
       showMessage('未找到匹配的站点规则', true)
@@ -167,9 +138,9 @@ async function sendByRules() {
       }
     }
 
-    const chosenTargetDomain = (matched && matched.targetDomain) || rule.targetDomain || targetDomain.value
+    const chosenTargetDomain = (matched && matched.targetDomain) || rule.targetDomain
     if (!chosenTargetDomain) {
-      showMessage('规则未指定 targetDomain，请检查规则或手动填写目标域名', true)
+      showMessage('规则未指定 targetDomain，请在规则中填写目标域名', true)
       return
     }
 
@@ -180,12 +151,7 @@ async function sendByRules() {
     try {
       response = await chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: chosenTargetDomain })
     } catch (err) {
-      response = await new Promise((resolve) => {
-        chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: chosenTargetDomain }, (res) => {
-          if (chrome.runtime.lastError) resolve({ success: false, error: chrome.runtime.lastError.message })
-          else resolve(res)
-        })
-      })
+      console.error('getStorageData failed', err)
     }
 
     if (!response?.success) throw new Error(response?.error || '获取存储失败')
@@ -206,15 +172,8 @@ async function sendByRules() {
     try {
       setResp = await chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data })
     } catch (err) {
-      setResp = await new Promise((resolve) => {
-        chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data }, (res) => {
-          if (chrome.runtime.lastError) resolve({ success: false, error: chrome.runtime.lastError.message })
-          else resolve(res)
-        })
-      })
+      console.error('setStorageData failed', err)
     }
-
-    if (setResp?.snapshot) debugData.value = JSON.stringify(setResp.snapshot, null, 2)
 
     const targetUrl = new URL(rewrittenPath, chosenTargetDomain)
     await chrome.tabs.update(newTab.id, { active: true, url: targetUrl.toString() })
@@ -223,10 +182,6 @@ async function sendByRules() {
     console.error('sendByRules failed', e)
     showMessage('按规则发送失败: ' + (e.message || String(e)), true)
   }
-}
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
 }
 
 // 应用 pathRewrite（支持 "from=>to" 规则）
@@ -267,125 +222,6 @@ const testContentScript = async () => {
   }
 }
 
-const sendStorageData = async () => {
-  if (!targetDomain.value) {
-    showMessage('请输入目标域名', true)
-    return
-  }
-
-  isLoading.value = true
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-
-    if (!tab?.id || !tab?.url) {
-      throw new Error('无法获取当前页面信息')
-    }
-
-    console.log('准备发送 getStorageData 给 tab', tab.id, tab.url)
-    // 打印要发送的数据大小/keys 供调试
-    // 使用 try/catch + callback 回退，以便捕获 chrome.runtime.lastError
-    let response
-    try {
-      response = await chrome.tabs.sendMessage(tab.id, {
-        action: 'getStorageData',
-        targetDomain: targetDomain.value
-      })
-      console.log('sendMessage promise resolved, response:', response)
-    } catch (err) {
-      console.warn('sendMessage promise rejected, will try callback style, err:', err)
-      // callback fallback
-      response = await new Promise((resolve) => {
-        try {
-          chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: targetDomain.value }, (res) => {
-            if (chrome.runtime.lastError) {
-              console.error('sendMessage callback lastError:', chrome.runtime.lastError)
-              resolve({ success: false, error: chrome.runtime.lastError.message })
-            } else {
-              console.log('sendMessage callback response:', res)
-              resolve(res)
-            }
-          })
-        } catch (e) {
-          console.error('sendMessage callback threw:', e)
-          resolve({ success: false, error: String(e) })
-        }
-      })
-    }
-
-    if (response?.success) {
-      const currentUrlObj = new URL(tab.url)
-      // 合并 pathname、search 和 hash
-      const fullPath = currentUrlObj.pathname + currentUrlObj.search + currentUrlObj.hash
-  const rewrittenPath = applyPathRewrite(fullPath, pathFrom.value, pathTo.value)
-      const targetUrl = new URL(rewrittenPath, targetDomain.value)
-
-      // 创建新标签页为后台打开（active: false），这样 popup 不会在新页面打开时自动关闭
-      const newTab = await chrome.tabs.create({ url: targetDomain.value, active: false })
-
-      // 等待新标签页加载完成（status === 'complete'）
-      await new Promise((resolve) => {
-        const listener = (tabId, changeInfo) => {
-          if (tabId === newTab.id && changeInfo.status === 'complete') {
-            chrome.tabs.onUpdated.removeListener(listener)
-            resolve()
-          }
-        }
-        chrome.tabs.onUpdated.addListener(listener)
-      })
-
-      console.log('新页面加载完成，开始发送 setStorageData 到 newTab:', newTab.id)
-      // 发送写入请求到新标签页（并捕获返回）
-      let setResp
-      try {
-        setResp = await chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data })
-        console.log('setStorageData promise resolved:', setResp)
-      } catch (err) {
-        console.warn('setStorageData promise rejected, 尝试 callback 风格, err:', err)
-        setResp = await new Promise((resolve) => {
-          try {
-            chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data }, (res) => {
-              if (chrome.runtime.lastError) {
-                console.error('setStorageData callback lastError:', chrome.runtime.lastError)
-                resolve({ success: false, error: chrome.runtime.lastError.message })
-              } else {
-                console.log('setStorageData callback response:', res)
-                resolve(res)
-              }
-            })
-          } catch (e) {
-            console.error('setStorageData callback threw:', e)
-            resolve({ success: false, error: String(e) })
-          }
-        })
-      }
-
-      // 在 popup 中显示写入后的快照，便于调试（避免 popup 因页面聚焦而关闭）
-      if (setResp?.snapshot) {
-        debugData.value = JSON.stringify(setResp.snapshot, null, 2)
-      } else if (setResp?.success === false) {
-        debugData.value = JSON.stringify({ error: setResp.error || '未知错误' }, null, 2)
-      }
-
-      // 激活并导航到最终 targetUrl，让用户看到目标页面
-      await chrome.tabs.update(newTab.id, { active: true, url: targetUrl.toString() })
-      // debugData.value = JSON.stringify(response.data, null, 2)
-    } else {
-      throw new Error(response?.error || '获取存储数据失败')
-    }
-  } catch (error) {
-    console.error('Error in sendStorageData:', error)
-
-    let errorMessage = error.message
-    if (error.message.includes('Receiving end does not exist') || error.message.includes('Could not establish connection')) {
-      errorMessage = '内容脚本未正确加载。请确保：\n1. 刷新当前页面\n2. 内容脚本有权限访问该页面\n3. 检查浏览器控制台错误信息'
-    }
-
-    showMessage(`❌ 操作失败: ${errorMessage}`, true)
-  } finally {
-    isLoading.value = false
-  }
-}
-
 const showMessage = (msg, error = false) => {
   message.value = msg
   isError.value = error
@@ -397,7 +233,7 @@ const showMessage = (msg, error = false) => {
 
 <style>
 .popup-container {
-  width: 400px;
+  width: 700px;
   padding: 16px;
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }
@@ -538,5 +374,52 @@ const showMessage = (msg, error = false) => {
   font-size: 10px;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rule-item {
+  border: 1px solid #e6e6e6;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.rule-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.rule-actions button.small {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.input-row {
+  margin-bottom: 6px
+}
+
+.path-rewrite-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px
+}
+
+.small-input {
+  width: 32%;
+  padding: 6px;
+  font-size: 12px
+}
+
+.test-button.small {
+  padding: 6px 8px;
+  font-size: 12px
 }
 </style>
