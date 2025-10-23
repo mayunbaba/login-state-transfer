@@ -79,7 +79,15 @@ const contentScriptStatus = computed(() => {
     : { text: '未连接', class: 'status-error' }
 })
 
-const webSiteRules = ref([])
+const webSiteRules = ref([
+  {
+    domain: 'xinjiaoyu.com',
+    targetDomain: 'http://localhost:8010',
+    pathRewrite: [
+      { from: '/school-management', to: '/', targetDomain: 'http://localhost:8012' }
+    ]
+  }
+])
 
 onMounted(async () => {
   try {
