@@ -29,6 +29,25 @@
         class="domain-input" />
     </div>
 
+    <div class="input-group">
+      <label for="rules">网站规则 (JSON)：</label>
+      <textarea id="rules" v-model="rulesText" rows="6" class="domain-input" style="height:120px; font-family: monospace; white-space: pre-wrap"></textarea>
+      <small class="hint">示例：
+        [{
+          "domain": "xinjiaoyu.com",
+          "targetDomain": "http://localhost:8010",
+          "pathRewrite": [
+            { "from": "/school-management", "to": "/", "targetDomain": "http://localhost:8012" },
+            { "from": "/studentManage", "to": "/", "targetDomain": "http://localhost:8011" }
+          ]
+        }]
+      </small>
+      <div style="margin-top:8px; display:flex; gap:8px">
+        <button @click="saveRules" class="test-button">保存规则</button>
+        <button @click="sendByRules" class="send-button">按规则发送并打开</button>
+      </div>
+    </div>
+
     <div class="button-group">
       <button @click="testContentScript" class="test-button">
         测试内容脚本
@@ -69,13 +88,24 @@ const contentScriptStatus = computed(() => {
     : { text: '未连接', class: 'status-error' }
 })
 
+const webSiteRules = ref([])
+const rulesText = ref('')
+
 onMounted(async () => {
   // 先加载上次保存的配置（如果有）
   try {
-    const res = await chrome.storage.local.get(['targetDomain', 'pathFrom', 'pathTo'])
+  const res = await chrome.storage.local.get(['targetDomain', 'pathFrom', 'pathTo', 'webSiteRules'])
     if (res?.targetDomain) targetDomain.value = res.targetDomain
     if (res?.pathFrom) pathFrom.value = res.pathFrom
     if (res?.pathTo) pathTo.value = res.pathTo
+    if (res?.webSiteRules) {
+      webSiteRules.value = res.webSiteRules
+      try {
+        rulesText.value = JSON.stringify(res.webSiteRules, null, 2)
+      } catch (e) {
+        rulesText.value = String(res.webSiteRules)
+      }
+    }
   } catch (e) {
     console.warn('加载本地配置失败:', e)
   }
@@ -98,6 +128,102 @@ watch([targetDomain, pathFrom, pathTo], async () => {
     console.warn('保存配置失败:', e)
   }
 })
+
+async function saveRules() {
+  try {
+    const parsed = JSON.parse(rulesText.value || '[]')
+    webSiteRules.value = parsed
+    await chrome.storage.local.set({ webSiteRules: parsed })
+    showMessage('规则已保存')
+  } catch (e) {
+    console.error('保存规则失败:', e)
+    showMessage('规则格式错误，保存失败', true)
+  }
+}
+
+// 依据规则发送并打开（更完整流程）
+async function sendByRules() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (!tab?.url) throw new Error('无法获取当前页面 URL')
+    const u = new URL(tab.url)
+    const fullPath = u.pathname + u.search + u.hash
+
+    // find matching site rule
+    const rule = (webSiteRules.value || []).find(r => u.hostname.includes(r.domain))
+    if (!rule) {
+      showMessage('未找到匹配的站点规则', true)
+      return
+    }
+
+    // find path-specific rewrite (first match)
+    let matched = null
+    if (Array.isArray(rule.pathRewrite)) {
+      for (const pr of rule.pathRewrite) {
+        if (pr && pr.from && fullPath.startsWith(pr.from)) {
+          matched = pr
+          break
+        }
+      }
+    }
+
+    const chosenTargetDomain = (matched && matched.targetDomain) || rule.targetDomain || targetDomain.value
+    if (!chosenTargetDomain) {
+      showMessage('规则未指定 targetDomain，请检查规则或手动填写目标域名', true)
+      return
+    }
+
+    const rewrittenPath = matched ? applyPathRewrite(fullPath, matched.from, matched.to || '/') : fullPath
+
+    // 获取原页面存储
+    let response
+    try {
+      response = await chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: chosenTargetDomain })
+    } catch (err) {
+      response = await new Promise((resolve) => {
+        chrome.tabs.sendMessage(tab.id, { action: 'getStorageData', targetDomain: chosenTargetDomain }, (res) => {
+          if (chrome.runtime.lastError) resolve({ success: false, error: chrome.runtime.lastError.message })
+          else resolve(res)
+        })
+      })
+    }
+
+    if (!response?.success) throw new Error(response?.error || '获取存储失败')
+
+    // 打开目标页面后台写入
+    const newTab = await chrome.tabs.create({ url: chosenTargetDomain, active: false })
+    await new Promise((resolve) => {
+      const listener = (tabId, changeInfo) => {
+        if (tabId === newTab.id && changeInfo.status === 'complete') {
+          chrome.tabs.onUpdated.removeListener(listener)
+          resolve()
+        }
+      }
+      chrome.tabs.onUpdated.addListener(listener)
+    })
+
+    let setResp
+    try {
+      setResp = await chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data })
+    } catch (err) {
+      setResp = await new Promise((resolve) => {
+        chrome.tabs.sendMessage(newTab.id, { action: 'setStorageData', data: response.data }, (res) => {
+          if (chrome.runtime.lastError) resolve({ success: false, error: chrome.runtime.lastError.message })
+          else resolve(res)
+        })
+      })
+    }
+
+    if (setResp?.snapshot) debugData.value = JSON.stringify(setResp.snapshot, null, 2)
+
+    const targetUrl = new URL(rewrittenPath, chosenTargetDomain)
+    await chrome.tabs.update(newTab.id, { active: true, url: targetUrl.toString() })
+
+  } catch (e) {
+    console.error('sendByRules failed', e)
+    showMessage('按规则发送失败: ' + (e.message || String(e)), true)
+  }
+}
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
