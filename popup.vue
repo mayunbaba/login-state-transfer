@@ -1,6 +1,6 @@
 <template>
   <div class="popup-container">
-    <h3>存储数据发送器</h3>
+    <h2>登录态转移器</h2>
     <!-- 当前页面信息 -->
     <div class="debug-info">
       <div class="info-item">
@@ -64,13 +64,16 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, onUnmounted } from 'vue'
+import { useDraft } from './utils/useDraft'
 
 const message = ref('')
 const isError = ref(false)
 const isLoading = ref(false)
 const currentUrl = ref('')
 const contentScriptReady = ref(false)
+const pathFrom = ref('')
+const pathTo = ref('')
 
 
 const contentScriptStatus = computed(() => {
@@ -89,8 +92,13 @@ const webSiteRules = ref([
   }
 ])
 
+const draft = useDraft('popup', { webSiteRules, pathFrom, pathTo })
+
 onMounted(async () => {
   try {
+    // load draft first so inputs are populated before other init
+    try { draft.load() } catch (e) {}
+
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     currentUrl.value = tab?.url || '无法获取当前URL'
     await testContentScript()
@@ -98,6 +106,12 @@ onMounted(async () => {
     console.error('Error getting current tab:', error)
     currentUrl.value = '无法获取当前URL'
   }
+})
+
+onUnmounted(() => {
+  try {
+    draft.stop()
+  } catch (e) {}
 })
 
 function addRule() {
@@ -298,7 +312,7 @@ const showMessage = (msg, error = false) => {
     box-shadow: 0 6px 18px rgba(31,36,41,0.04);
     transition: transform .12s ease, box-shadow .12s ease;
 
-    &:hover { transform: translateY(-4px); box-shadow: 0 10px 24px rgba(31,36,41,0.06) }
+    // &:hover { transform: translateY(-4px); box-shadow: 0 10px 24px rgba(31,36,41,0.06) }
 
     .rule-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px }
     .rule-actions { display:flex; gap:8px }
