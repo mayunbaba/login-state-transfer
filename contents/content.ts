@@ -3,12 +3,7 @@
 import type { PlasmoCSConfig } from "plasmo"
 
 export const config: PlasmoCSConfig = {
-  matches: [
-    "http://localhost:*/*",
-    "https://localhost:*/*",
-    "http://*.xinjiaoyu.com/*",
-    "https://*.xinjiaoyu.com/*"
-  ],
+  matches: ["<all_urls>"],
   run_at: "document_end",
   all_frames: false
 }

@@ -1,7 +1,7 @@
 <template>
   <div class="popup-container">
     <h3>存储数据发送器</h3>
-    
+
     <div class="debug-info">
       <div class="info-item">
         <strong>当前页面:</strong>
@@ -15,13 +15,13 @@
 
     <div class="input-group">
       <label for="domain">目标域名:</label>
-      <input
-        id="domain"
-        v-model="targetDomain"
-        type="text"
-        placeholder="http://localhost:8010"
-        class="domain-input"
-      />
+      <input id="domain" v-model="targetDomain" type="text" placeholder="http://localhost:8010" class="domain-input" />
+    </div>
+
+    <div class="input-group">
+      <label for="domain">pathRewrite:</label>
+      <input id="pathRewrite" v-model="pathRewrite" type="text" placeholder="/school-management=>/"
+        class="domain-input" />
     </div>
 
     <div class="button-group">
@@ -47,7 +47,8 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 
-const targetDomain = ref('http://localhost:8010')
+const targetDomain = ref('')
+const pathRewrite = ref('') // 新增：路由重写规则，例如 "/school-management=>/"
 const message = ref('')
 const isError = ref(false)
 const isLoading = ref(false)
@@ -56,7 +57,7 @@ const debugData = ref('')
 const contentScriptReady = ref(false)
 
 const contentScriptStatus = computed(() => {
-  return contentScriptReady.value 
+  return contentScriptReady.value
     ? { text: '已就绪', class: 'status-ready' }
     : { text: '未连接', class: 'status-error' }
 })
@@ -76,16 +77,33 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+// 应用 pathRewrite（支持 "from=>to" 规则）
+function applyPathRewrite(path, pathRewrite) {
+  const rule = pathRewrite.trim()
+  if (!rule) return path
+  if (rule.includes('=>')) {
+    const [from, to] = rule.split('=>').map(s => s.trim())
+    if (from && path.startsWith(from)) {
+      return (to.endsWith('/') && path.slice(from.length).startsWith('/'))
+        ? to + path.slice(from.length + 1)
+        : to + path.slice(from.length)
+    }
+    return path
+  }
+  // 未使用 => 的规则不改变原始逻辑（可以扩展）
+  return path
+}
+
 const testContentScript = async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-    
+
     if (!tab?.id) {
       throw new Error('无法获取当前标签页')
     }
 
     const response = await chrome.tabs.sendMessage(tab.id, { action: 'ping' })
-    
+
     if (response?.success) {
       contentScriptReady.value = true
       showMessage(`✅ 内容脚本连接正常: ${response.url}`)
@@ -108,7 +126,7 @@ const sendStorageData = async () => {
   isLoading.value = true
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-    
+
     if (!tab?.id || !tab?.url) {
       throw new Error('无法获取当前页面信息')
     }
@@ -146,7 +164,10 @@ const sendStorageData = async () => {
 
     if (response?.success) {
       const currentUrlObj = new URL(tab.url)
-      const targetUrl = new URL(currentUrlObj.pathname, targetDomain.value)
+      // 合并 pathname、search 和 hash
+      const fullPath = currentUrlObj.pathname + currentUrlObj.search + currentUrlObj.hash
+      const rewrittenPath = applyPathRewrite(fullPath, pathRewrite.value)
+      const targetUrl = new URL(rewrittenPath, targetDomain.value)
 
       // 创建新标签页为后台打开（active: false），这样 popup 不会在新页面打开时自动关闭
       const newTab = await chrome.tabs.create({ url: targetDomain.value, active: false })
@@ -203,12 +224,12 @@ const sendStorageData = async () => {
     }
   } catch (error) {
     console.error('Error in sendStorageData:', error)
-    
+
     let errorMessage = error.message
     if (error.message.includes('Receiving end does not exist') || error.message.includes('Could not establish connection')) {
       errorMessage = '内容脚本未正确加载。请确保：\n1. 刷新当前页面\n2. 内容脚本有权限访问该页面\n3. 检查浏览器控制台错误信息'
     }
-    
+
     showMessage(`❌ 操作失败: ${errorMessage}`, true)
   } finally {
     isLoading.value = false
@@ -294,7 +315,8 @@ const showMessage = (msg, error = false) => {
   gap: 8px;
 }
 
-.send-button, .test-button {
+.send-button,
+.test-button {
   padding: 10px;
   border: none;
   border-radius: 4px;
