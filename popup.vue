@@ -45,7 +45,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 
 const targetDomain = ref('')
 const pathRewrite = ref('') // 新增：路由重写规则，例如 "/school-management=>/"
@@ -63,6 +63,15 @@ const contentScriptStatus = computed(() => {
 })
 
 onMounted(async () => {
+  // 先加载上次保存的配置（如果有）
+  try {
+    const res = await chrome.storage.local.get(['targetDomain', 'pathRewrite'])
+    if (res?.targetDomain) targetDomain.value = res.targetDomain
+    if (res?.pathRewrite) pathRewrite.value = res.pathRewrite
+  } catch (e) {
+    console.warn('加载本地配置失败:', e)
+  }
+
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     currentUrl.value = tab?.url || '无法获取当前URL'
@@ -70,6 +79,15 @@ onMounted(async () => {
   } catch (error) {
     console.error('Error getting current tab:', error)
     currentUrl.value = '无法获取当前URL'
+  }
+})
+
+// 自动保存配置：当用户修改 targetDomain 或 pathRewrite 时保存到 chrome.storage.local
+watch([targetDomain, pathRewrite], async () => {
+  try {
+    await chrome.storage.local.set({ targetDomain: targetDomain.value, pathRewrite: pathRewrite.value })
+  } catch (e) {
+    console.warn('保存配置失败:', e)
   }
 })
 
