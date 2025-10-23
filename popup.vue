@@ -19,7 +19,7 @@
         <div v-for="(r, ri) in webSiteRules" :key="ri" class="rule-item">
           <div class="rule-header">
             <strong>站点 {{ ri + 1 }}</strong>
-            <div class="rule-actions">
+            <div class="rule-actions" v-if="ri !== 0">
               <button @click="removeRule(ri)" class="test-button small">删除规则</button>
             </div>
           </div>
