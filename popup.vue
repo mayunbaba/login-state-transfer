@@ -18,7 +18,7 @@
       <div class="rules-list">
         <div v-for="(r, ri) in webSiteRules" :key="ri" class="rule-item">
           <div class="rule-header">
-            <strong>规则 {{ ri + 1 }}</strong>
+            <strong>站点 {{ ri + 1 }}</strong>
             <div class="rule-actions">
               <button @click="removeRule(ri)" class="test-button small">删除规则</button>
             </div>
@@ -50,7 +50,7 @@
       </div>
 
       <div style="margin-top:8px; display:flex; gap:8px">
-        <button @click="addRule" class="test-button">添加新规则</button>
+        <button @click="addRule" class="test-button">添加新站点</button>
         <button @click="sendByRules" :disabled="isLoading" class="send-button">
           {{ isLoading ? '处理中...' : '按规则发送并打开' }}
         </button>
@@ -239,195 +239,151 @@ const showMessage = (msg, error = false) => {
 }
 </script>
 
-<style>
+<style lang="less">
+@bg: #f4f6f8;
+@card-bg: #ffffff;
+@muted: #687076;
+@accent: #2f80ed;
+@accent-dark: #1f66d0;
+@danger: #e74c3c;
+@success: #28a745;
+@radius: 10px;
+@padding: 16px;
+
 .popup-container {
-  width: 700px;
-  padding: 16px;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  width: 720px;
+  max-width: 100%;
+  padding: @padding;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft Yahei', sans-serif;
+  background: linear-gradient(180deg, @bg 0%, lighten(@bg, 2%) 100%);
+  color: #222;
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(27,31,35,0.08);
 }
 
 .debug-info {
-  margin-bottom: 12px;
-  padding: 8px;
-  background-color: #f8f9fa;
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-.info-item {
-  margin-bottom: 4px;
-}
-
-.info-item:last-child {
-  margin-bottom: 0;
-}
-
-.status-ready {
-  color: #28a745;
-  font-weight: bold;
-}
-
-.status-error {
-  color: #dc3545;
-  font-weight: bold;
-}
-
-.url-text {
-  word-break: break-all;
-  color: #666;
-}
-
-.input-group {
-  margin-bottom: 12px;
-}
-
-.input-group label {
-  display: block;
-  margin-bottom: 4px;
-  font-weight: 500;
-  color: #333;
-}
-
-.domain-input {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  box-sizing: border-box;
-  font-size: 14px;
-}
-
-.hint {
-  color: #666;
-  font-style: italic;
-}
-
-.button-group {
-  margin-bottom: 12px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background-color: fade(@card-bg, 95%);
+  border-radius: 8px;
+  border: 1px solid rgba(34,34,34,0.04);
+  font-size: 13px;
+  align-items: center;
+
+  .info-item { display:flex; gap:8px; align-items:center }
+  .url-text { word-break: break-all; color: @muted; font-size:13px }
+
+  .status-ready { color: @success; font-weight:600 }
+  .status-error { color: @danger; font-weight:600 }
 }
 
-.send-button,
-.test-button {
-  padding: 10px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-weight: 500;
-  font-size: 14px;
-  transition: background-color 0.2s;
-}
+.input-group { margin-bottom: 12px }
+.input-group h4 { margin:0 0 8px 0; font-size:15px }
 
-.send-button {
-  background-color: #4a90e2;
-  color: white;
-}
-
-.send-button:hover:not(:disabled) {
-  background-color: #357ae8;
-}
-
-.send-button:disabled {
-  background-color: #ccc;
-  cursor: not-allowed;
-}
-
-.test-button {
-  background-color: #6c757d;
-  color: white;
-}
-
-.test-button:hover:not(:disabled) {
-  background-color: #5a6268;
-}
-
-.message {
-  padding: 8px;
-  border-radius: 4px;
-  font-size: 14px;
-  white-space: pre-line;
-}
-
-.message.success {
-  background-color: #d4edda;
-  color: #155724;
-  border: 1px solid #c3e6cb;
-}
-
-.message.error {
-  background-color: #f8d7da;
-  color: #721c24;
-  border: 1px solid #f5c6cb;
-}
-
-.debug-data {
-  margin-top: 12px;
-  padding: 8px;
-  background-color: #f5f5f5;
-  border-radius: 4px;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.debug-data h4 {
-  margin: 0 0 8px 0;
-  font-size: 12px;
-  color: #666;
-}
-
-.debug-data pre {
-  margin: 0;
-  font-size: 10px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
+// Rule cards
 .rules-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+
+  .rule-item {
+    background: @card-bg;
+    border-radius: @radius;
+    padding: 12px;
+    border: 1px solid rgba(34,34,34,0.06);
+    box-shadow: 0 6px 18px rgba(31,36,41,0.04);
+    transition: transform .12s ease, box-shadow .12s ease;
+
+    &:hover { transform: translateY(-4px); box-shadow: 0 10px 24px rgba(31,36,41,0.06) }
+
+    .rule-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px }
+    .rule-actions { display:flex; gap:8px }
+  }
 }
 
-.rule-item {
-  border: 1px solid #e6e6e6;
-  padding: 8px;
-  border-radius: 6px;
+.input-row { margin-bottom:8px; display:flex; gap:8px; align-items:center }
+.input-row label { width:160px; color:@muted; font-size:13px }
+
+// Inputs
+.domain-input,
+.small-input,
+input[type="text"] {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(34,34,34,0.09);
+  outline: none;
   background: #fff;
+  box-sizing: border-box;
+  transition: box-shadow .12s ease, border-color .12s ease;
+  font-size: 13px;
+
+  &:focus {
+    border-color: @accent;
+    box-shadow: 0 6px 18px fade(@accent, 90%);
+  }
 }
 
-.rule-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
+.domain-input { width:100% }
+.small-input { flex: 1; min-width: 0 }
+
+.path-rewrite-item { display:flex; gap:8px; align-items:center; margin-top:6px }
+
+// Buttons
+.send-button,
+.test-button {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  font-weight:600;
+  font-size: 13px;
+  transition: transform .08s ease, box-shadow .08s ease, background-color .12s ease;
 }
 
-.rule-actions button.small {
-  padding: 6px 8px;
-  font-size: 12px;
+.send-button {
+  background: @accent;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(47,128,237,0.18);
+
+  &:hover { background: @accent-dark; transform: translateY(-1px) }
+  &:disabled { background: fade(@accent, 60%); cursor:not-allowed; box-shadow:none }
 }
 
-.input-row {
-  margin-bottom: 6px
+.test-button {
+  background: #6c757d;
+  color: #fff;
+  &:hover { background: darken(#6c757d,6%) }
 }
 
-.path-rewrite-item {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin-top: 6px
+.test-button.small, .test-button.small:hover { padding:6px 8px; font-size:12px }
+.rule-actions .test-button.small { background: #ef5350 }
+
+.message {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: pre-line;
+  border: 1px solid rgba(34,34,34,0.05);
+
+  &.success { background: fade(@success, 96%); color: darken(@success, 20%); border-color: fade(@success, 80%) }
+  &.error { background: fade(@danger, 96%); color: darken(@danger, 12%); border-color: fade(@danger, 80%) }
 }
 
-.small-input {
-  width: 32%;
-  padding: 6px;
-  font-size: 12px
+.debug-data { margin-top:12px; font-size:12px }
+
+// Responsive: stack small inputs on narrow screens
+@media (max-width: 560px) {
+  .popup-container { padding: 12px }
+  .input-row { flex-direction: column; align-items:flex-start }
+  .input-row label { width:100%; margin-bottom:6px }
+  .path-rewrite-item { flex-direction: column; align-items:flex-start }
+  .small-input { width:100% }
+  .rules-list { gap:10px }
 }
 
-.test-button.small {
-  padding: 6px 8px;
-  font-size: 12px
-}
 </style>
